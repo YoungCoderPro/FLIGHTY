@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkyDeal — Flight deal tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+
+<div id="demoBanner" class="demo-banner hidden">
+  <span class="demo-dot"></span>
+  <strong>Demo mode</strong>&nbsp;— fare numbers are samples for illustration only, not real prices.
+  Add your free Travelpayouts token in <code>js/config.js</code> to load real cached fares.
+  <span class="muted">(Weather, currency and live-sky data are real — they're keyless.)</span>
+</div>
+
+<header class="site-header">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 22 L30 8 L26 14 L14 20 L18 26 L14 27 L10 22 Z" fill="currentColor"/></svg>
+    <span class="brand-name">SkyDeal</span>
+  </div>
+  <nav class="site-nav">
+    <a href="#map">Map</a>
+    <a href="#search">Search</a>
+    <a href="#radar">Deal radar</a>
+    <a href="#board">Board</a>
+    <a href="#watchlist">Watchlist</a>
+    <a href="#trips">Trips</a>
+    <a href="#tools">Tools</a>
+    <a href="#guides">Guides</a>
+  </nav>
+  <button id="themeToggle" class="theme-toggle" title="Toggle red-eye mode">🌙</button>
+</header>
+
+<!-- ======================= HERO ======================= -->
+<section class="hero">
+  <div class="hero-sky" aria-hidden="true">
+    <svg id="routeArc" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="arcGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#FFB648"/><stop offset="1" stop-color="#FF6752"/>
+        </linearGradient>
+      </defs>
+      <path id="arcPath" d="M 80 360 Q 600 40 1120 300" fill="none" stroke="url(#arcGrad)" stroke-width="3" stroke-dasharray="8 10" class="arc-line"/>
+      <circle cx="80" cy="360" r="6" fill="#FFB648"/>
+      <circle cx="1120" cy="300" r="6" fill="#FF6752"/>
+      <g id="heroPlane"><path d="M0 0 L26 -7 L22 0 L26 7 Z" fill="#F7F5EF"/></g>
+    </svg>
+    <div class="stars"></div>
+  </div>
+  <div class="hero-copy">
+    <p class="eyebrow">Departures · price intelligence</p>
+    <h1>Catch the fare<br/>before it climbs.</h1>
+    <p class="hero-sub">Fares, trends, deal scores, a living map of your sky, and every tool a traveler needs — with every number labeled by source and age.</p>
+    <div class="board" id="dealBoard" aria-label="Deal ticker"></div>
+    <div class="passport-stats" id="passportStats"></div>
+  </div>
+</section>
+
+<main>
+
+<!-- ======================= WORLD MAP ======================= -->
+<section id="map" class="panel">
+  <h2 class="panel-title">Your sky, mapped</h2>
+  <p class="panel-sub">Favorite routes fly as glowing arcs. Flip on the heat layer to color the world by fare price from your home airport, or the live-sky layer to see real aircraft overhead right now. Tap any two airport dots to search that route instantly.</p>
+  <div class="map-controls">
+    <label class="toggle"><input type="checkbox" id="layerRoutes" checked> My routes</label>
+    <label class="toggle"><input type="checkbox" id="layerHeat"> Cheap-heat from <span id="heatHome" class="mono">ORD</span></label>
+    <label class="toggle"><input type="checkbox" id="layerSky"> Live sky</label>
+    <button id="skyRefreshBtn" class="chip-btn">↻ Refresh sky</button>
+    <span class="spacer"></span>
+    <button id="rouletteBtn" class="btn-secondary">🎰 Spin the globe</button>
+  </div>
+  <div id="worldMap" class="world-map"></div>
+  <p class="fine" id="mapHint">Tap an airport dot to set an origin, then tap another to search the route.</p>
+</section>
+
+<!-- ======================= SEARCH ======================= -->
+<section id="search" class="panel">
+  <h2 class="panel-title">Find a route</h2>
+
+  <div class="quickbar" id="favRoutesBar"></div>
+  <div class="quickbar quickbar-dim" id="recentBar"></div>
+
+  <form id="searchForm" class="search-grid" autocomplete="off">
+    <div class="field field-airport">
+      <label for="origin">From <button type="button" id="favOriginBtn" class="star-btn" title="Favorite this airport">☆</button></label>
+      <input id="origin" placeholder="City or airport (e.g. Chicago)" required />
+      <ul class="suggest" id="originSuggest"></ul>
+    </div>
+    <button type="button" id="swapBtn" class="swap" title="Swap origin and destination">⇄</button>
+    <div class="field field-airport">
+      <label for="destination">To <button type="button" id="favDestBtn" class="star-btn" title="Favorite this airport">☆</button></label>
+      <input id="destination" placeholder="e.g. Addis Ababa" required />
+      <ul class="suggest" id="destSuggest"></ul>
+    </div>
+    <div class="field">
+      <label for="departDate">Depart</label>
+      <input id="departDate" type="date" required />
+    </div>
+    <div class="field">
+      <label for="returnDate">Return <span class="muted">(optional)</span></label>
+      <input id="returnDate" type="date" />
+    </div>
+    <div class="field field-small">
+      <label for="adults">Travelers</label>
+      <input id="adults" type="number" min="1" max="9" value="1" />
+    </div>
+    <button type="submit" class="btn-primary" id="searchBtn">Search fares</button>
+  </form>
+
+  <div class="preset-row">
+    <span class="muted">Traveler presets:</span>
+    <button class="chip-btn preset" data-preset="budget">🎒 Budget backpacker</button>
+    <button class="chip-btn preset" data-preset="comfort">🛋️ Comfort seeker</button>
+    <button class="chip-btn preset" data-preset="speed">⚡ Get me there fast</button>
+    <span class="spacer"></span>
+    <label class="muted">Home airport: <input id="homeAirport" class="mini-input mono" maxlength="3" /></label>
+  </div>
+
+  <details class="prefs">
+    <summary>Tune the recommendation engine</summary>
+    <div class="prefs-grid">
+      <div class="pref"><label>Budget matters <output id="wPriceOut">8</output></label><input type="range" id="wPrice" min="0" max="10" value="8"></div>
+      <div class="pref"><label>Fewer stops <output id="wStopsOut">6</output></label><input type="range" id="wStops" min="0" max="10" value="6"></div>
+      <div class="pref"><label>Shorter trip <output id="wDurOut">5</output></label><input type="range" id="wDur" min="0" max="10" value="5"></div>
+      <div class="pref"><label>Airline preference <output id="wAirOut">3</output></label><input type="range" id="wAir" min="0" max="10" value="3"></div>
+      <div class="pref pref-wide">
+        <label for="prefAirlines">Preferred airlines (comma-separated codes or names, e.g. ET, United)</label>
+        <input id="prefAirlines" placeholder="ET, UA, LH" />
+      </div>
+      <div class="pref pref-wide">
+        <label for="maxBudget">Max budget in USD (0 = no limit)</label>
+        <input id="maxBudget" type="number" min="0" value="0" />
+      </div>
+    </div>
+  </details>
+
+  <div id="statusLine" class="status hidden"></div>
+
+  <!-- Results -->
+  <div id="resultsWrap" class="hidden">
+    <div class="results-head">
+      <h3 id="resultsTitle"></h3>
+      <button id="favRouteBtn" class="chip-btn">☆ Favorite route</button>
+      <button id="compareAddBtn" class="chip-btn">⇄ Add to compare</button>
+      <button id="exportCsvBtn" class="chip-btn">⬇ CSV</button>
+      <button id="shareCardBtn" class="chip-btn">🖼 Share card</button>
+      <div class="verify-chip" id="verifyChip"></div>
+    </div>
+    <div class="results-layout">
+      <div id="resultsList" class="results-list"></div>
+      <aside class="results-side">
+        <div class="side-card">
+          <h4>Deal meter</h4>
+          <div id="dealMeter" class="deal-meter"></div>
+          <p class="fine" id="dealCaption"></p>
+        </div>
+        <div class="side-card">
+          <h4>Price spread</h4>
+          <canvas id="trendChart" width="360" height="190"></canvas>
+          <p class="fine" id="trendCaption"></p>
+        </div>
+        <div class="side-card">
+          <h4>Your price history</h4>
+          <canvas id="historyChart" width="360" height="190"></canvas>
+          <p class="fine" id="historyCaption"></p>
+        </div>
+        <div class="side-card">
+          <h4>Cross-check live</h4>
+          <div id="crossLinks" class="cross-links"></div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="results-analytics">
+      <div class="side-card">
+        <h4>Price vs. duration — the efficient frontier</h4>
+        <canvas id="scatterChart" width="760" height="280"></canvas>
+        <p class="fine">Dots on the dashed line are Pareto-optimal: nothing is both cheaper and faster. Everything else is dominated.</p>
+      </div>
+      <div class="side-card">
+        <h4>Airline scorecard for this route</h4>
+        <div id="airlineScore"></div>
+      </div>
+    </div>
+
+    <div class="side-card flex-cal">
+      <h4>Flexible dates — cheapest days</h4>
+      <div id="flexHeatmap" class="heatmap"></div>
+      <p class="fine" id="flexCaption"></p>
+    </div>
+  </div>
+
+  <!-- Compare -->
+  <div id="compareWrap" class="compare-wrap hidden">
+    <div class="results-head"><h3>Compare</h3><button id="compareClearBtn" class="chip-btn">Clear</button></div>
+    <div class="compare-grid">
+      <div class="side-card" id="compareA"><p class="muted">Search a route, then “Add to compare”.</p></div>
+      <div class="side-card" id="compareB"><p class="muted">Add a second route or date to compare.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= DEAL RADAR ======================= -->
+<section id="radar" class="panel">
+  <h2 class="panel-title">Deal radar</h2>
+  <p class="panel-sub">One sweep across all your favorite routes: current lowest fare, how it compares to your own recorded history, and the biggest bargains first.</p>
+  <div class="radar-controls">
+    <button id="radarBtn" class="btn-primary">📡 Sweep my favorites</button>
+    <span class="spacer"></span>
+    <label class="muted">Weekend finder — max $<input id="weekendMax" class="mini-input" type="number" value="400" min="50"></label>
+    <button id="weekendBtn" class="btn-secondary">🌴 Find weekend getaways</button>
+  </div>
+  <div id="radarResults" class="watch-rows"></div>
+
+  <h3 class="sub-title">Anywhere mode — cheapest places from <span id="anywhereHome" class="mono">ORD</span></h3>
+  <button id="anywhereBtn" class="btn-secondary">🌍 Where can I go cheap?</button>
+  <div id="anywhereResults" class="card-grid anywhere-grid"></div>
+</section>
+
+<!-- ======================= DEPARTURE BOARD ======================= -->
+<section id="board" class="panel">
+  <h2 class="panel-title">Departure board</h2>
+  <p class="panel-sub">Your favorite routes, airport-style. Prices fill in from your latest searches and radar sweeps.</p>
+  <div class="board board-big" id="bigBoard"></div>
+</section>
+
+<!-- ======================= WATCHLIST ======================= -->
+<section id="watchlist" class="panel">
+  <h2 class="panel-title">Price watchlist</h2>
+  <p class="panel-sub">Save a route with a target price. Rows turn gold when the fare drops to your target.</p>
+  <div class="radar-controls">
+    <label class="toggle"><input type="checkbox" id="autoCheckToggle"> Auto-check every
+      <input id="autoCheckMins" class="mini-input" type="number" min="5" max="240" value="30"> min while this page is open</label>
+    <button id="notifyBtn" class="chip-btn">🔔 Enable browser notifications</button>
+  </div>
+  <div id="watchRows" class="watch-rows"></div>
+  <p class="fine">Watchlist, history and favorites live in your browser (localStorage) — nothing leaves your machine. Auto-check only runs while the page is open; a free static site can't check in the background.</p>
+</section>
+
+<!-- ======================= TRIPS ======================= -->
+<section id="trips" class="panel">
+  <h2 class="panel-title">Trip board</h2>
+  <div class="trip-form">
+    <input id="tripName" placeholder="Trip name (e.g. Family visit to Addis)" />
+    <input id="tripRoute" class="mono" placeholder="ORD-ADD" maxlength="7" />
+    <input id="tripDate" type="date" />
+    <button id="tripAddBtn" class="btn-secondary">＋ Add trip</button>
+  </div>
+  <div id="tripRows" class="watch-rows"></div>
+</section>
+
+<!-- ======================= TOOLS ======================= -->
+<section id="tools" class="panel">
+  <h2 class="panel-title">Traveler tools</h2>
+  <p class="panel-sub">All tools use the route from your latest search (or type IATA codes here):
+    <input id="toolOrigin" class="mini-input mono" maxlength="3" value="ORD" /> →
+    <input id="toolDest" class="mini-input mono" maxlength="3" value="ADD" />
+    for <input id="toolDays" class="mini-input" type="number" value="10" min="1" max="60"> days
+  </p>
+  <div class="card-grid tools-grid">
+    <div class="promo-card tool-card">
+      <h4>🌤 Destination weather</h4>
+      <button class="chip-btn" id="weatherBtn">Get 7-day forecast</button>
+      <div id="weatherOut" class="tool-out"></div>
+    </div>
+    <div class="promo-card tool-card">
+      <h4>🕐 Jet lag helper</h4>
+      <button class="chip-btn" id="jetlagBtn">Analyze time shift</button>
+      <div id="jetlagOut" class="tool-out"></div>
+    </div>
+    <div class="promo-card tool-card">
+      <h4>💱 Currency converter</h4>
+      <div class="tool-row">
+        <input id="fxAmount" class="mini-input" type="number" value="100" min="1">
+        <span id="fxPair" class="mono muted">USD → ETB</span>
+        <button class="chip-btn" id="fxBtn">Convert</button>
+      </div>
+      <div id="fxOut" class="tool-out"></div>
+    </div>
+    <div class="promo-card tool-card">
+      <h4>🎒 Packing list</h4>
+      <button class="chip-btn" id="packBtn">Generate from forecast</button>
+      <div id="packOut" class="tool-out"></div>
+    </div>
+    <div class="promo-card tool-card">
+      <h4>🌱 Carbon estimate</h4>
+      <button class="chip-btn" id="carbonBtn">Estimate footprint</button>
+      <div id="carbonOut" class="tool-out"></div>
+    </div>
+    <div class="promo-card tool-card">
+      <h4>⏱ Layover risk analyzer</h4>
+      <div class="tool-row"><label>Connection <input id="loMins" class="mini-input" type="number" value="75" min="20"> min</label></div>
+      <div class="tool-row">
+        <select id="loSize" class="mini-select"><option value="small">Small airport</option><option value="large" selected>Large hub</option><option value="mega">Mega-hub (IST/FRA/DXB)</option></select>
+      </div>
+      <div class="tool-row">
+        <label class="toggle"><input type="checkbox" id="loIntl" checked> International</label>
+        <label class="toggle"><input type="checkbox" id="loBag"> Checked bag</label>
+        <label class="toggle"><input type="checkbox" id="loSame" checked> Same ticket</label>
+      </div>
+      <button class="chip-btn" id="loBtn">Rate my layover</button>
+      <div id="loOut" class="tool-out"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= PROMOS ======================= -->
+<section id="promos" class="panel">
+  <h2 class="panel-title">Promotions &amp; discount playbook</h2>
+  <p class="panel-sub">Airlines rarely expose promo codes via API, so this is a curated playbook of where deals reliably appear. Every card links to the official source — always verify there.</p>
+  <div id="promoGrid" class="card-grid"></div>
+</section>
+
+<!-- ======================= GUIDES ======================= -->
+<section id="guides" class="panel">
+  <h2 class="panel-title">Destination guides &amp; booking tips</h2>
+  <div class="guide-tabs" id="guideTabs"></div>
+  <div id="guideBody" class="guide-body"></div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <p>SkyDeal · built with free &amp; open tools (OpenStreetMap, Open-Meteo, Frankfurter, OpenSky, Travelpayouts) · prices shown with source and age · fares are not guaranteed until ticketed by the airline.</p>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/demo-data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/api.js"></script>
+<script src="js/recommender.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/widgets.js"></script>
+<script src="js/map.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
